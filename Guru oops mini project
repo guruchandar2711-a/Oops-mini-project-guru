@@ -1,0 +1,176 @@
+ package model;
+
+import java.io.Serializable;
+
+public class CityWeather implements Serializable {
+    private String city;
+    private String temperature;
+    private String humidity;
+    private String condition;
+
+    public CityWeather(String city, String temperature, String humidity, String condition) {
+        this.city = city;
+        this.temperature = temperature;
+        this.humidity = humidity;
+        this.condition = condition;
+    }
+
+    public String toString() {
+        return "City: " + city + " | Temp: " + temperature + "°C | Humidity: " + humidity + "% | Condition: " + condition;
+    }
+}
+
+database/DBConnection.java
+package database;
+
+import java.util.ArrayList;
+import model.CityWeather;
+
+public class DBConnection {
+
+    private static ArrayList<CityWeather> weatherData = new ArrayList<>();
+
+    static {
+        weatherData.add(new CityWeather("Chennai", "32", "65", "Sunny"));
+        weatherData.add(new CityWeather("Delhi", "28", "70", "Cloudy"));
+        weatherData.add(new CityWeather("Mumbai", "30", "80", "Rainy"));
+        weatherData.add(new CityWeather("Bangalore", "25", "60", "Clear"));
+    }
+
+    public static CityWeather getWeather(String cityName) {
+        for (CityWeather cw : weatherData) {
+            if (cw.toString().toLowerCase().contains(cityName.toLowerCase())) {
+                return cw;
+            }
+        }
+        return null;
+    }
+}
+
+server/WeatherServer.java
+package server;
+
+import java.io.*;
+import java.net.*;
+import model.CityWeather;
+import database.DBConnection;
+
+public class WeatherServer {
+    public static void main(String[] args) {
+        try (ServerSocket serverSocket = new ServerSocket(5050)) {
+            System.out.println("🌦 Weather Server started on port 5050...");
+            while (true) {
+                Socket socket = serverSocket.accept();
+                System.out.println("Client connected!");
+                new ClientHandler(socket).start();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+class ClientHandler extends Thread {
+    private Socket socket;
+
+    public ClientHandler(Socket socket) {
+        this.socket = socket;
+    }
+
+    public void run() {
+        try (ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
+             ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream())) {
+
+            String city = (String) in.readObject();
+            CityWeather weather = DBConnection.getWeather(city);
+
+            if (weather != null)
+                out.writeObject(weather.toString());
+            else
+                out.writeObject("No data found for " + city);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+client/WeatherClient.java
+package client;
+
+import java.io.*;
+import java.net.*;
+
+public class WeatherClient {
+    private Socket socket;
+    private ObjectOutputStream out;
+    private ObjectInputStream in;
+
+    public void connect() throws IOException {
+        socket = new Socket("localhost", 5050);
+        out = new ObjectOutputStream(socket.getOutputStream());
+        in = new ObjectInputStream(socket.getInputStream());
+    }
+
+    public String getWeather(String city) throws Exception {
+        out.writeObject(city);
+        out.flush();
+        return (String) in.readObject();
+    }
+
+    public void close() throws IOException {
+        socket.close();
+    }
+}
+
+ui/WeatherUI.java
+package ui;
+
+import javax.swing.*;
+import client.WeatherClient;
+import java.awt.*;
+import java.awt.event.*;
+
+public class WeatherUI extends JFrame {
+    private JTextField cityField;
+    private JTextArea outputArea;
+    private WeatherClient client;
+
+    public WeatherUI() {
+        setTitle("🌤 Weather Forecast Application");
+        setSize(500, 400);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLayout(new FlowLayout());
+
+        add(new JLabel("Enter City:"));
+        cityField = new JTextField(20);
+        add(cityField);
+
+        JButton fetchButton = new JButton("Get Weather");
+        outputArea = new JTextArea(10, 40);
+        add(fetchButton);
+        add(new JScrollPane(outputArea));
+
+        try {
+            client = new WeatherClient();
+            client.connect();
+        } catch (Exception e) {
+            outputArea.setText("Failed to connect to server.");
+        }
+
+        fetchButton.addActionListener(e -> {
+            try {
+                String result = client.getWeather(cityField.getText());
+                outputArea.setText(result);
+            } catch (Exception ex) {
+                outputArea.setText("Error fetching weather data!");
+            }
+        });
+
+        setVisible(true);
+    }
+
+    public static void main(String[] args) {
+        new WeatherUI();
+    }
+}
